@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GuruShots Challenge Times
 // @namespace    gurushots-challenge-times
-// @version      2.6.0
+// @version      2.6.1
 // @match        https://gurushots.com/*
 // @run-at       document-start
 // @grant        none
@@ -123,25 +123,56 @@
         (document.head || document.documentElement).appendChild(style);
     }
 
-    function endTimeLabel(host) {
+    function endTimeLabel(host, position) {
+        if (position === 'after') {
+            const next = host.nextElementSibling;
+            return next && next.classList.contains(END_CLASS) ? next : null;
+        }
+
         return host.querySelector(':scope > .' + END_CLASS);
     }
 
+    // Discover renders gs-timer as a 1%-wide table cell and recompiles its
+    // contents every second. A label inside that cell crowds out the countdown.
+    // Leave those timers untouched and put the end time after them. Overlay
+    // badges (Active Challenges) are absolutely positioned, so the label has
+    // to stay inside the badge or it leaves the photo.
+    function placeEndTimeOutside(timer) {
+        if (
+            timer.classList.contains('c-challenges-item__title__days_left') ||
+            timer.closest('.c-challenges-item__title')
+        ) {
+            return false;
+        }
+
+        // Circle timers are a nest of digit spans. Keep the label inside that
+        // widget so it does not break the ring layout.
+        if (timer.querySelector('span span')) {
+            return false;
+        }
+
+        return true;
+    }
+
     // Leave the site's countdown (or "N DAYS LEFT") in place and add the
-    // end time inside the same element, so absolutely positioned badges keep
-    // both lines in the original slot. gs-timer recompiles its children every
-    // tick; ng-non-bindable keeps that pass from touching this label.
-    function appendEndTime(host, dateInfo, exact) {
+    // end time beside it. ng-non-bindable keeps a later compile from binding
+    // the label.
+    function appendEndTime(host, dateInfo, exact, position) {
 
         installEndTimeStyles();
 
-        let label = endTimeLabel(host);
+        let label = endTimeLabel(host, position);
 
         if (!label) {
             label = document.createElement('div');
             label.className = END_CLASS;
             label.setAttribute('ng-non-bindable', '');
-            host.appendChild(label);
+
+            if (position === 'after') {
+                host.insertAdjacentElement('afterend', label);
+            } else {
+                host.appendChild(label);
+            }
         }
 
         if (exact) {
@@ -323,7 +354,9 @@
 
         document.querySelectorAll('gs-timer').forEach(timer => {
 
-            if (endTimeLabel(timer)) {
+            const position = placeEndTimeOutside(timer) ? 'after' : 'inside';
+
+            if (endTimeLabel(timer, position)) {
                 return;
             }
 
@@ -349,7 +382,8 @@
             appendEndTime(
                 timer,
                 formatDate(endDate, true, 'Ends'),
-                true
+                true,
+                position
             );
         });
     }
@@ -360,7 +394,7 @@
             .querySelectorAll('.c-challenges-item__title__days')
             .forEach(el => {
 
-                if (endTimeLabel(el)) {
+                if (endTimeLabel(el, 'inside')) {
                     return;
                 }
 
@@ -382,7 +416,8 @@
                 appendEndTime(
                     el,
                     formatDate(endDate, false, 'Ends'),
-                    false
+                    false,
+                    'inside'
                 );
             });
     }
@@ -415,7 +450,8 @@
             const key = challengeTitleKey(card);
             const info = key ? challengesByTitle.get(key) : null;
             const hasExactClose = !!(info && info.closeMs != null);
-            const existing = endTimeLabel(labelEl);
+            // Sibling of the days line, so that line's own text is never rewritten.
+            const existing = endTimeLabel(labelEl, 'after');
             const alreadyFinal = !!(existing && existing.dataset.gsctExact === '1');
 
             // Skip only when we already applied an exact API close time.
@@ -447,7 +483,8 @@
             appendEndTime(
                 labelEl,
                 formatDate(endDate, includeTime, 'Ends'),
-                hasExactClose
+                hasExactClose,
+                'after'
             );
         });
     }
