@@ -1,4 +1,4 @@
-# tampermonkey-gurushots
+# Tampermonkey-GuruShots
 
 Tampermonkey userscripts for [GuruShots](https://gurushots.com/).
 
