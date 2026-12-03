@@ -1,1 +1,34 @@
 # tampermonkey-gurushots
+
+Tampermonkey userscripts for [GuruShots](https://gurushots.com/).
+
+## Scripts
+
+| File | Description |
+| --- | --- |
+| `scripts/GuruShots_Challenge_Times.user.js` | Replaces countdown timers with end dates, and Upcoming "Voting starts soon" with real start times from the challenges API |
+
+## Local Tampermonkey environment
+
+Run Chrome with Tampermonkey force-installed so scripts can be developed against
+the live site:
+
+```bash
+./browser/bin/dev.sh
+```
+
+That will:
+
+1. Apply a Chrome enterprise policy that force-installs Tampermonkey
+2. Launch Chrome with a dedicated profile and DevTools on `:9222`
+3. Enable **Allow User Scripts** (required on Manifest V3)
+4. Sync `scripts/*.user.js` into Tampermonkey
+5. Open https://gurushots.com/
+
+Sign in in that Chrome window, then open Challenges / Discover to see end dates.
+
+After editing a userscript:
+
+```bash
+python3 browser/bin/install-userscript.py
+```

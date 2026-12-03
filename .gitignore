@@ -1,0 +1,6 @@
+browser/chrome-profile/
+browser/logs/
+browser/extensions/
+__pycache__/
+*.pyc
+.DS_Store
