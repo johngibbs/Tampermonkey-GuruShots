@@ -6,7 +6,7 @@ Tampermonkey userscripts for [GuruShots](https://gurushots.com/).
 
 | File | Description |
 | --- | --- |
-| `scripts/GuruShots_Challenge_Times.user.js` | Replaces countdown timers with end dates, and Upcoming "Voting starts soon" with real start times from the challenges API |
+| `scripts/GuruShots_Challenge_Times.user.js` | Shows each challenge's original countdown alongside its end time, and replaces Upcoming "Voting starts soon" with real start times from the challenges API |
 
 ## Local Tampermonkey environment
 

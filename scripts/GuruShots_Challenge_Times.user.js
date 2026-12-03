@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GuruShots Challenge Times
 // @namespace    gurushots-challenge-times
-// @version      2.5.2
+// @version      2.6.0
 // @match        https://gurushots.com/*
 // @run-at       document-start
 // @grant        none
@@ -66,6 +66,8 @@
         };
     }
 
+    const END_CLASS = 'gsct-end';
+
     function applyTwoLineDisplay(element, dateInfo) {
 
         element.innerHTML = `
@@ -83,6 +85,75 @@
 
         element.style.color = '#ffffff';
         element.style.fontWeight = 'bold';
+    }
+
+    function installEndTimeStyles() {
+
+        if (document.getElementById('gsct-styles')) {
+            return;
+        }
+
+        const style = document.createElement('style');
+        style.id = 'gsct-styles';
+        style.textContent = `
+            .${END_CLASS} {
+                display: block;
+                flex: 1 0 100%;
+                width: 100%;
+                margin-top: 2px;
+                line-height: 1.15;
+                font-size: 12px;
+                font-weight: 700;
+                color: #ffffff;
+                text-align: center;
+                white-space: normal;
+                text-shadow: 0 0 8px #000;
+                pointer-events: none;
+            }
+
+            gs-timer:has(> .${END_CLASS}),
+            .c-challenges-item__title__days:has(> .${END_CLASS}) {
+                flex-wrap: wrap;
+                height: auto;
+                max-height: none;
+                white-space: normal;
+            }
+        `;
+
+        (document.head || document.documentElement).appendChild(style);
+    }
+
+    function endTimeLabel(host) {
+        return host.querySelector(':scope > .' + END_CLASS);
+    }
+
+    // Leave the site's countdown (or "N DAYS LEFT") in place and add the
+    // end time inside the same element, so absolutely positioned badges keep
+    // both lines in the original slot. gs-timer recompiles its children every
+    // tick; ng-non-bindable keeps that pass from touching this label.
+    function appendEndTime(host, dateInfo, exact) {
+
+        installEndTimeStyles();
+
+        let label = endTimeLabel(host);
+
+        if (!label) {
+            label = document.createElement('div');
+            label.className = END_CLASS;
+            label.setAttribute('ng-non-bindable', '');
+            host.appendChild(label);
+        }
+
+        if (exact) {
+            label.dataset.gsctExact = '1';
+        }
+
+        label.innerHTML = `
+            <div>${dateInfo.line1}</div>
+            <div>${dateInfo.line2}</div>
+        `;
+
+        return label;
     }
 
     function unixSecondsToMs(value) {
@@ -195,6 +266,54 @@
         };
     }
 
+    function readCountdown(timer) {
+
+        // Active Challenges renders three direct spans: hours, minutes, seconds.
+        // Nested circle timers have more than three spans, so ignore those here
+        // and parse their visible text instead.
+        const spans = [...timer.children].filter(el => el.tagName === 'SPAN');
+
+        if (spans.length === 3) {
+            const raw = spans.map(span => span.textContent).join(' ');
+
+            // Angular may insert the element before the digits render.
+            if (!/\d/.test(raw)) {
+                return null;
+            }
+
+            return {
+                hours: parseInt(spans[0].textContent, 10) || 0,
+                minutes: parseInt(spans[1].textContent, 10) || 0,
+                seconds: parseInt(spans[2].textContent, 10) || 0
+            };
+        }
+
+        const text = [...timer.childNodes]
+            .filter(node => !(
+                node.nodeType === 1 &&
+                node.classList &&
+                node.classList.contains(END_CLASS)
+            ))
+            .map(node => node.textContent)
+            .join(' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+
+        // Discover: "01h 20m 41s". Circle timers: "01 hr : 20 min : 41 sec".
+        const match = text.match(/(\d+)h\s+(\d+)m\s+(\d+)s/i) ||
+            text.match(/(\d+)\s*h(?:r|ours?)?\s*[:\s]\s*(\d+)\s*m(?:in|inutes?)?\s*[:\s]\s*(\d+)\s*s(?:ec|econds?)?/i);
+
+        if (!match) {
+            return null;
+        }
+
+        return {
+            hours: parseInt(match[1], 10) || 0,
+            minutes: parseInt(match[2], 10) || 0,
+            seconds: parseInt(match[3], 10) || 0
+        };
+    }
+
     function challengeTitleKey(card) {
         const titleEl = card && card.querySelector('.gs-challenge__title');
         return normalizeTitle(titleEl && titleEl.textContent);
@@ -204,43 +323,17 @@
 
         document.querySelectorAll('gs-timer').forEach(timer => {
 
-            if (processed.has(timer)) {
+            if (endTimeLabel(timer)) {
                 return;
             }
 
-            let hours = 0;
-            let minutes = 0;
-            let seconds = 0;
+            const remaining = readCountdown(timer);
 
-            const spans = timer.querySelectorAll('span');
-
-            if (spans.length >= 3) {
-
-                // Active Challenges page format
-
-                hours = parseInt(spans[0].textContent, 10) || 0;
-                minutes = parseInt(spans[1].textContent, 10) || 0;
-                seconds = parseInt(spans[2].textContent, 10) || 0;
-
-            } else {
-
-                // Discover page format
-                // Example: "01h 20m 41s"
-
-                const text = timer.textContent.trim();
-
-                const match = text.match(
-                    /(\d+)h\s+(\d+)m\s+(\d+)s/i
-                );
-
-                if (!match) {
-                    return;
-                }
-
-                hours = parseInt(match[1], 10) || 0;
-                minutes = parseInt(match[2], 10) || 0;
-                seconds = parseInt(match[3], 10) || 0;
+            if (!remaining) {
+                return;
             }
+
+            const { hours, minutes, seconds } = remaining;
 
             const endDate = roundToNearestMinute(
                 new Date(
@@ -253,12 +346,11 @@
                 )
             );
 
-            applyTwoLineDisplay(
+            appendEndTime(
                 timer,
-                formatDate(endDate, true, 'Ends')
+                formatDate(endDate, true, 'Ends'),
+                true
             );
-
-            processed.add(timer);
         });
     }
 
@@ -268,7 +360,7 @@
             .querySelectorAll('.c-challenges-item__title__days')
             .forEach(el => {
 
-                if (processed.has(el)) {
+                if (endTimeLabel(el)) {
                     return;
                 }
 
@@ -287,12 +379,11 @@
                     )
                 );
 
-                applyTwoLineDisplay(
+                appendEndTime(
                     el,
-                    formatDate(endDate, false, 'Ends')
+                    formatDate(endDate, false, 'Ends'),
+                    false
                 );
-
-                processed.add(el);
             });
     }
 
@@ -307,8 +398,13 @@
             }
 
             const labelEl = [...li.querySelectorAll('div')].find(el => {
+                if (el.classList.contains(END_CLASS) || el.closest('.' + END_CLASS)) {
+                    return false;
+                }
+
                 const text = el.textContent || '';
-                return /days\s+left/i.test(text) || /^Ends\s+/i.test(text.trim());
+                return /days\s+left/i.test(text) ||
+                    !!el.querySelector(':scope > .' + END_CLASS);
             });
 
             if (!labelEl) {
@@ -319,12 +415,12 @@
             const key = challengeTitleKey(card);
             const info = key ? challengesByTitle.get(key) : null;
             const hasExactClose = !!(info && info.closeMs != null);
-            const alreadyFinal = processed.has(labelEl) &&
-                /\d{2}:\d{2}/.test(labelEl.textContent || '');
+            const existing = endTimeLabel(labelEl);
+            const alreadyFinal = !!(existing && existing.dataset.gsctExact === '1');
 
             // Skip only when we already applied an exact API close time.
             // Provisional day-count labels can be upgraded once close_time arrives.
-            if (alreadyFinal || (processed.has(labelEl) && !hasExactClose)) {
+            if (alreadyFinal || (existing && !hasExactClose)) {
                 return;
             }
 
@@ -348,12 +444,11 @@
                 includeTime = false;
             }
 
-            applyTwoLineDisplay(
+            appendEndTime(
                 labelEl,
-                formatDate(endDate, includeTime, 'Ends')
+                formatDate(endDate, includeTime, 'Ends'),
+                hasExactClose
             );
-
-            processed.add(labelEl);
         });
     }
 
