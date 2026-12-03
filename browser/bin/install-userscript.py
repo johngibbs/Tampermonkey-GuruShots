@@ -248,10 +248,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--script",
-        default=str(ROOT / "scripts" / "GuruShots_End_Dates.user.js"),
+        default=str(ROOT / "scripts" / "GuruShots_Challenge_Times.user.js"),
         help="Path to the .user.js file",
     )
-    parser.add_argument("--script-name", default="GuruShots End Dates")
+    parser.add_argument("--script-name", default="GuruShots Challenge Times")
     parser.add_argument("--http-port", type=int, default=18765)
     parser.add_argument("--cdp-port", type=int, default=9222)
     parser.add_argument("--skip-enable-user-scripts", action="store_true")
@@ -268,9 +268,17 @@ def main() -> int:
 
     session = open_dashboard(args.cdp_port)
     try:
-        if script_listed(session, args.script_name):
-            print(f"Syncing existing script via editor: {args.script_name}")
-            sync_via_editor(session, args.script_name, source)
+        # Prefer syncing an already-installed script, including the previous name
+        # after a rename, so we update in place instead of creating a duplicate.
+        existing_name = None
+        for candidate in (args.script_name, "GuruShots End Dates"):
+            if script_listed(session, candidate):
+                existing_name = candidate
+                break
+
+        if existing_name:
+            print(f"Syncing existing script via editor: {existing_name}")
+            sync_via_editor(session, existing_name, source)
         else:
             print(f"Installing new script via URL: {script_path.name}")
             session.close()

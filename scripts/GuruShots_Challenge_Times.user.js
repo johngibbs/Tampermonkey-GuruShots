@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         GuruShots End Dates
-// @namespace    gurushots-enddate
-// @version      2.5.0
+// @name         GuruShots Challenge Times
+// @namespace    gurushots-challenge-times
+// @version      2.5.1
 // @match        https://gurushots.com/*
 // @grant        none
 // ==/UserScript==
