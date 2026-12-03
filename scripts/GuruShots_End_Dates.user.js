@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GuruShots End Dates
 // @namespace    gurushots-enddate
-// @version      2.4
+// @version      2.4.1
 // @match        https://gurushots.com/*
 // @grant        none
 // ==/UserScript==
