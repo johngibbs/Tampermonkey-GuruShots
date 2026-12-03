@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GuruShots End Dates
 // @namespace    gurushots-enddate
-// @version      2.4.1
+// @version      2.5.0
 // @match        https://gurushots.com/*
 // @grant        none
 // ==/UserScript==
@@ -10,6 +10,17 @@
     'use strict';
 
     const processed = new WeakSet();
+
+    // Challenge start times from intercepted API responses, keyed by normalized title.
+    const startTimesByTitle = new Map();
+
+    function normalizeTitle(title) {
+        return String(title || '')
+            .replace(/^["'\s]+|["'\s]+$/g, '')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .toLowerCase();
+    }
 
     function roundToNearestMinute(date) {
 
@@ -25,7 +36,7 @@
         return rounded;
     }
 
-    function formatDate(date, includeTime = true) {
+    function formatDate(date, includeTime = true, verb = 'Ends') {
 
         const dow = date.toLocaleString([], {
             weekday: 'short'
@@ -39,7 +50,7 @@
 
         if (!includeTime) {
             return {
-                line1: `Ends ${dow}`,
+                line1: `${verb} ${dow}`,
                 line2: `${month} ${day}`
             };
         }
@@ -48,7 +59,7 @@
         const mm = String(date.getMinutes()).padStart(2, '0');
 
         return {
-            line1: `Ends ${dow}`,
+            line1: `${verb} ${dow}`,
             line2: `${month} ${day} ${hh}:${mm}`
         };
     }
@@ -70,6 +81,101 @@
 
         element.style.color = '#ffffff';
         element.style.fontWeight = 'bold';
+    }
+
+    function rememberChallenges(payload) {
+        if (!payload || typeof payload !== 'object') {
+            return false;
+        }
+
+        const items = Array.isArray(payload.items)
+            ? payload.items
+            : Array.isArray(payload)
+                ? payload
+                : [];
+
+        let added = 0;
+
+        items.forEach(item => {
+            if (!item || item.start_time == null) {
+                return;
+            }
+
+            const key = normalizeTitle(item.title);
+
+            if (!key) {
+                return;
+            }
+
+            // API returns Unix seconds.
+            const startMs = Number(item.start_time) * 1000;
+
+            if (!Number.isFinite(startMs)) {
+                return;
+            }
+
+            startTimesByTitle.set(key, startMs);
+            added += 1;
+        });
+
+        return added > 0;
+    }
+
+    function ingestApiText(text) {
+        try {
+            const data = JSON.parse(text);
+            if (rememberChallenges(data)) {
+                update();
+            }
+        } catch (err) {
+            // Ignore non-JSON or unexpected payloads.
+        }
+    }
+
+    function installNetworkHooks() {
+        const originalFetch = window.fetch;
+
+        if (typeof originalFetch === 'function') {
+            window.fetch = async function (...args) {
+                const response = await originalFetch.apply(this, args);
+                try {
+                    const url = String(
+                        args[0] && args[0].url != null ? args[0].url : args[0] || ''
+                    );
+                    if (url.includes('/rest/get_member_challenges')) {
+                        response.clone().text().then(ingestApiText);
+                    }
+                } catch (err) {
+                    // Keep site fetch behavior intact.
+                }
+                return response;
+            };
+        }
+
+        const originalOpen = XMLHttpRequest.prototype.open;
+        const originalSend = XMLHttpRequest.prototype.send;
+
+        XMLHttpRequest.prototype.open = function (method, url, ...rest) {
+            this.__gsUrl = String(url || '');
+            return originalOpen.call(this, method, url, ...rest);
+        };
+
+        XMLHttpRequest.prototype.send = function (...args) {
+            this.addEventListener('load', () => {
+                try {
+                    if (
+                        this.__gsUrl &&
+                        this.__gsUrl.includes('/rest/get_member_challenges') &&
+                        typeof this.responseText === 'string'
+                    ) {
+                        ingestApiText(this.responseText);
+                    }
+                } catch (err) {
+                    // Ignore hook failures.
+                }
+            });
+            return originalSend.apply(this, args);
+        };
     }
 
     function processTimers() {
@@ -127,7 +233,7 @@
 
             applyTwoLineDisplay(
                 timer,
-                formatDate(endDate, true)
+                formatDate(endDate, true, 'Ends')
             );
 
             processed.add(timer);
@@ -161,18 +267,57 @@
 
                 applyTwoLineDisplay(
                     el,
-                    formatDate(endDate, false)
+                    formatDate(endDate, false, 'Ends')
                 );
 
                 processed.add(el);
             });
     }
 
+    function processUpcomingStarts() {
+        if (startTimesByTitle.size === 0) {
+            return;
+        }
+
+        document.querySelectorAll('gs-challenge').forEach(card => {
+            const startsEl = card.querySelector('.soon .starts, li.soon .starts, .starts');
+
+            if (!startsEl || processed.has(startsEl)) {
+                return;
+            }
+
+            const label = startsEl.textContent.replace(/\s+/g, ' ').trim();
+
+            if (!/starts soon/i.test(label)) {
+                return;
+            }
+
+            const titleEl = card.querySelector('.gs-challenge__title');
+            const key = normalizeTitle(titleEl && titleEl.textContent);
+            const startMs = startTimesByTitle.get(key);
+
+            if (!startMs) {
+                return;
+            }
+
+            const startDate = roundToNearestMinute(new Date(startMs));
+
+            applyTwoLineDisplay(
+                startsEl,
+                formatDate(startDate, true, 'Starts')
+            );
+
+            processed.add(startsEl);
+        });
+    }
+
     function update() {
         processTimers();
         processDays();
+        processUpcomingStarts();
     }
 
+    installNetworkHooks();
     update();
 
     new MutationObserver(update).observe(

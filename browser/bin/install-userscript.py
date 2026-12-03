@@ -155,37 +155,28 @@ def sync_via_editor(session: CdpSession, script_name: str, source: str) -> None:
     saved = session.evaluate(
         r"""
 (() => {
-  const cm = [...document.querySelectorAll('.CodeMirror')]
-    .map((el) => el.CodeMirror)
-    .find((editor) => editor && editor.getValue().includes('==UserScript=='));
-  if (cm) {
-    cm.focus();
-    const input = cm.getInputField();
-    const opts = { key: 's', code: 'KeyS', keyCode: 83, which: 83, ctrlKey: true, bubbles: true, cancelable: true };
-    for (const target of [input, cm.getWrapperElement(), document]) {
-      target.dispatchEvent(new KeyboardEvent('keydown', opts));
-    }
-  }
-
   const labels = [...document.querySelectorAll('label')].filter((el) => el.innerText.trim() === 'File');
-  labels.forEach((el) => el.click());
-  const save = [...document.querySelectorAll('tr.entry')].find((el) => {
-    const first = (el.innerText || '').trim().split('\n')[0];
-    return first === 'Save';
+  if (!labels.length) return { ok: false, reason: 'file menu missing' };
+  labels[0].click();
+
+  // Wait a tick for the submenu to render, then click Save.
+  const save = [...document.querySelectorAll('tr.entry, td.label, div, span')].find((el) => {
+    const text = (el.innerText || '').trim();
+    return text === 'Save' || text.startsWith('Save\n') || text.startsWith('SaveCtrl');
   });
-  if (save) {
-    save.click();
-    return { ok: true, via: 'menu' };
-  }
-  // Ctrl-S may already have saved even if the menu entry was not found.
-  const title = document.body.innerText.split('\n').slice(0, 5).join(' | ');
-  return { ok: true, via: 'ctrl-s', title };
+  if (!save) return { ok: false, reason: 'save missing' };
+  save.click();
+  return { ok: true, via: 'menu', text: save.innerText.trim().slice(0, 40) };
 })()
 """
     )
     print("Editor save:", saved)
     if not saved or not saved.get("ok"):
         raise RuntimeError(f"Could not save script: {saved}")
+    time.sleep(1.0)
+
+    # Close editor back to script list to avoid leaving dirty editor tabs around.
+    session.call("Page.navigate", {"url": f"{TM_OPTIONS}#nav=scripts"})
     time.sleep(1.0)
 
 

@@ -6,7 +6,7 @@ Tampermonkey userscripts for [GuruShots](https://gurushots.com/).
 
 | File | Description |
 | --- | --- |
-| `scripts/GuruShots_End_Dates.user.js` | Replaces challenge countdown timers with rounded end dates |
+| `scripts/GuruShots_End_Dates.user.js` | Replaces countdown timers with end dates, and Upcoming "Voting starts soon" with real start times from the challenges API |
 
 ## Local Tampermonkey environment
 
