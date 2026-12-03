@@ -1,8 +1,9 @@
 // ==UserScript==
 // @name         GuruShots Challenge Times
 // @namespace    gurushots-challenge-times
-// @version      2.5.1
+// @version      2.5.2
 // @match        https://gurushots.com/*
+// @run-at       document-start
 // @grant        none
 // ==/UserScript==
 
@@ -11,8 +12,9 @@
 
     const processed = new WeakSet();
 
-    // Challenge start times from intercepted API responses, keyed by normalized title.
-    const startTimesByTitle = new Map();
+    // Challenge times from intercepted API responses, keyed by normalized title.
+    // Values look like: { startMs?: number, closeMs?: number }
+    const challengesByTitle = new Map();
 
     function normalizeTitle(title) {
         return String(title || '')
@@ -83,6 +85,11 @@
         element.style.fontWeight = 'bold';
     }
 
+    function unixSecondsToMs(value) {
+        const ms = Number(value) * 1000;
+        return Number.isFinite(ms) ? ms : null;
+    }
+
     function rememberChallenges(payload) {
         if (!payload || typeof payload !== 'object') {
             return false;
@@ -97,7 +104,7 @@
         let added = 0;
 
         items.forEach(item => {
-            if (!item || item.start_time == null) {
+            if (!item) {
                 return;
             }
 
@@ -107,14 +114,24 @@
                 return;
             }
 
-            // API returns Unix seconds.
-            const startMs = Number(item.start_time) * 1000;
+            const startMs = item.start_time == null ? null : unixSecondsToMs(item.start_time);
+            const closeMs = item.close_time == null ? null : unixSecondsToMs(item.close_time);
 
-            if (!Number.isFinite(startMs)) {
+            if (startMs == null && closeMs == null) {
                 return;
             }
 
-            startTimesByTitle.set(key, startMs);
+            const existing = challengesByTitle.get(key) || {};
+
+            if (startMs != null) {
+                existing.startMs = startMs;
+            }
+
+            if (closeMs != null) {
+                existing.closeMs = closeMs;
+            }
+
+            challengesByTitle.set(key, existing);
             added += 1;
         });
 
@@ -176,6 +193,11 @@
             });
             return originalSend.apply(this, args);
         };
+    }
+
+    function challengeTitleKey(card) {
+        const titleEl = card && card.querySelector('.gs-challenge__title');
+        return normalizeTitle(titleEl && titleEl.textContent);
     }
 
     function processTimers() {
@@ -274,10 +296,68 @@
             });
     }
 
+    // Discover open challenges with >3 days left render plain "N DAYS LEFT"
+    // instead of gs-timer. Prefer API close_time; fall back to the day count.
+    function processOpenDaysLeft() {
+
+        document.querySelectorAll('li.days_left').forEach(li => {
+
+            if (li.querySelector('gs-timer')) {
+                return;
+            }
+
+            const labelEl = [...li.querySelectorAll('div')].find(el => {
+                const text = el.textContent || '';
+                return /days\s+left/i.test(text) || /^Ends\s+/i.test(text.trim());
+            });
+
+            if (!labelEl) {
+                return;
+            }
+
+            const card = li.closest('gs-challenge');
+            const key = challengeTitleKey(card);
+            const info = key ? challengesByTitle.get(key) : null;
+            const hasExactClose = !!(info && info.closeMs != null);
+            const alreadyFinal = processed.has(labelEl) &&
+                /\d{2}:\d{2}/.test(labelEl.textContent || '');
+
+            // Skip only when we already applied an exact API close time.
+            // Provisional day-count labels can be upgraded once close_time arrives.
+            if (alreadyFinal || (processed.has(labelEl) && !hasExactClose)) {
+                return;
+            }
+
+            let endDate = null;
+            let includeTime = true;
+
+            if (hasExactClose) {
+                endDate = roundToNearestMinute(new Date(info.closeMs));
+            } else {
+                const match = labelEl.textContent.match(/(\d+)\s*days\s+left/i) ||
+                    labelEl.textContent.match(/(\d+)/);
+
+                if (!match || /Ends\s+/i.test(labelEl.textContent || '')) {
+                    return;
+                }
+
+                const days = parseInt(match[1], 10);
+                endDate = roundToNearestMinute(
+                    new Date(Date.now() + days * 86400 * 1000)
+                );
+                includeTime = false;
+            }
+
+            applyTwoLineDisplay(
+                labelEl,
+                formatDate(endDate, includeTime, 'Ends')
+            );
+
+            processed.add(labelEl);
+        });
+    }
+
     function processUpcomingStarts() {
-        if (startTimesByTitle.size === 0) {
-            return;
-        }
 
         document.querySelectorAll('gs-challenge').forEach(card => {
             const startsEl = card.querySelector('.soon .starts, li.soon .starts, .starts');
@@ -292,15 +372,14 @@
                 return;
             }
 
-            const titleEl = card.querySelector('.gs-challenge__title');
-            const key = normalizeTitle(titleEl && titleEl.textContent);
-            const startMs = startTimesByTitle.get(key);
+            const key = challengeTitleKey(card);
+            const info = key ? challengesByTitle.get(key) : null;
 
-            if (!startMs) {
+            if (!info || info.startMs == null) {
                 return;
             }
 
-            const startDate = roundToNearestMinute(new Date(startMs));
+            const startDate = roundToNearestMinute(new Date(info.startMs));
 
             applyTwoLineDisplay(
                 startsEl,
@@ -314,18 +393,32 @@
     function update() {
         processTimers();
         processDays();
+        processOpenDaysLeft();
         processUpcomingStarts();
     }
 
-    installNetworkHooks();
-    update();
+    function bootDomWatchers() {
+        update();
 
-    new MutationObserver(update).observe(
-        document.body,
-        {
-            childList: true,
-            subtree: true
-        }
-    );
+        new MutationObserver(update).observe(
+            document.documentElement,
+            {
+                childList: true,
+                subtree: true
+            }
+        );
+    }
+
+    // Install fetch/XHR hooks as early as possible so challenge API responses
+    // are captured before Angular finishes the first Discover/Upcoming load.
+    installNetworkHooks();
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', bootDomWatchers, {
+            once: true
+        });
+    } else {
+        bootDomWatchers();
+    }
 
 })();
