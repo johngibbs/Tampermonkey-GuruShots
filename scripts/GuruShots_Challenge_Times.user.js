@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GuruShots Challenge Times
 // @namespace    gurushots-challenge-times
-// @version      2.6.2
+// @version      2.6.3
 // @match        https://gurushots.com/*
 // @run-at       document-start
 // @grant        none
@@ -48,12 +48,7 @@
             month: 'short'
         });
 
-        // End dates drop the day padding ("Dec 6, 0010"). Start dates keep
-        // the older "Dec 06 00:10" form.
-        const endStyle = verb === 'Ends';
-        const day = endStyle
-            ? String(date.getDate())
-            : String(date.getDate()).padStart(2, '0');
+        const day = String(date.getDate());
 
         if (!includeTime) {
             return {
@@ -64,13 +59,10 @@
 
         const hh = String(date.getHours()).padStart(2, '0');
         const mm = String(date.getMinutes()).padStart(2, '0');
-        const clock = endStyle ? `${hh}${mm}` : `${hh}:${mm}`;
 
         return {
             line1: `${verb} ${dow}`,
-            line2: endStyle
-                ? `${month} ${day}, ${clock}`
-                : `${month} ${day} ${clock}`
+            line2: `${month} ${day}, ${hh}${mm}`
         };
     }
 
@@ -83,7 +75,7 @@
                 line-height:1.15;
                 font-size:13px;
                 color:#ffffff;
-                font-weight:bold;
+                font-weight:400;
                 text-align:center;
             ">
                 <div>${dateInfo.line1}</div>
@@ -92,7 +84,7 @@
         `;
 
         element.style.color = '#ffffff';
-        element.style.fontWeight = 'bold';
+        element.style.fontWeight = '400';
     }
 
     function installEndTimeStyles() {
