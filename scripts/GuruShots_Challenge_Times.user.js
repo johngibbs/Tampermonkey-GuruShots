@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GuruShots Challenge Times
 // @namespace    gurushots-challenge-times
-// @version      2.6.1
+// @version      2.6.2
 // @match        https://gurushots.com/*
 // @run-at       document-start
 // @grant        none
@@ -48,7 +48,12 @@
             month: 'short'
         });
 
-        const day = String(date.getDate()).padStart(2, '0');
+        // End dates drop the day padding ("Dec 6, 0010"). Start dates keep
+        // the older "Dec 06 00:10" form.
+        const endStyle = verb === 'Ends';
+        const day = endStyle
+            ? String(date.getDate())
+            : String(date.getDate()).padStart(2, '0');
 
         if (!includeTime) {
             return {
@@ -59,10 +64,13 @@
 
         const hh = String(date.getHours()).padStart(2, '0');
         const mm = String(date.getMinutes()).padStart(2, '0');
+        const clock = endStyle ? `${hh}${mm}` : `${hh}:${mm}`;
 
         return {
             line1: `${verb} ${dow}`,
-            line2: `${month} ${day} ${hh}:${mm}`
+            line2: endStyle
+                ? `${month} ${day}, ${clock}`
+                : `${month} ${day} ${clock}`
         };
     }
 
@@ -103,7 +111,7 @@
                 margin-top: 2px;
                 line-height: 1.15;
                 font-size: 12px;
-                font-weight: 700;
+                font-weight: 400;
                 color: #ffffff;
                 text-align: center;
                 white-space: normal;
