@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GuruShots Challenge Times
 // @namespace    gurushots-challenge-times
-// @version      2.6.3
+// @version      2.6.4
 // @match        https://gurushots.com/*
 // @run-at       document-start
 // @grant        none
@@ -117,6 +117,18 @@
                 height: auto;
                 max-height: none;
                 white-space: normal;
+            }
+
+            /* Active tab countdown only. Desktop cards use
+               gs-timer.c-challenges-item__title__timer; the mobile Active
+               list uses gs-timer inside .c-challenges-item-mobile__days_left.
+               "N DAYS LEFT", ENDED, Discover, Upcoming, and circle timers
+               do not match. The end-time label keeps font-weight 400. */
+            gs-timer.c-challenges-item__title__timer,
+            gs-timer.c-challenges-item__title__timer > span,
+            .c-challenges-item-mobile__days_left > gs-timer,
+            .c-challenges-item-mobile__days_left > gs-timer > span {
+                font-weight: 700;
             }
         `;
 
@@ -543,6 +555,7 @@
 
     // Install fetch/XHR hooks as early as possible so challenge API responses
     // are captured before Angular finishes the first Discover/Upcoming load.
+    installEndTimeStyles();
     installNetworkHooks();
 
     if (document.readyState === 'loading') {
