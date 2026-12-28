@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GuruShots Auto Vote
 // @namespace    gurushots-auto-vote
-// @version      1.2.0
+// @version      1.2.1
 // @description  Auto-vote Active challenges through the normal VOTE gallery until the exposure meter is full
 // @match        https://gurushots.com/*
 // @run-at       document-idle
@@ -517,6 +517,25 @@
         });
     }
 
+    async function waitForMeterAfterVote() {
+        const started = Date.now();
+        let last = galleryMeterDegrees();
+        while (Date.now() - started < 700) {
+            if (galleryIsFull()) {
+                return true;
+            }
+            await sleep(80);
+            const now = galleryMeterDegrees();
+            if (last != null && now != null && Math.abs(now - last) >= 0.2) {
+                return galleryIsFull();
+            }
+            if (now != null) {
+                last = now;
+            }
+        }
+        return galleryIsFull();
+    }
+
     async function selectAllImages() {
         const first = await waitFor(() => {
             const loaded = loadedUnvotedPhotos();
@@ -529,7 +548,11 @@
 
         const started = Date.now();
         let votedAny = false;
-        while (!state.stopRequested && Date.now() - started < 45000) {
+        while (!state.stopRequested && Date.now() - started < 120000) {
+            if (galleryIsFull()) {
+                return votedAny;
+            }
+
             const photos = loadedUnvotedPhotos();
             if (!photos.length) {
                 const remaining = unvotedPhotos();
@@ -542,7 +565,7 @@
             }
 
             for (const photo of photos) {
-                if (state.stopRequested) {
+                if (state.stopRequested || galleryIsFull()) {
                     return votedAny;
                 }
                 photo.scrollIntoView({ block: 'center', inline: 'nearest' });
@@ -550,13 +573,15 @@
                 click(target);
                 await waitFor(() => photo.classList.contains('voted'), 2500);
                 votedAny = true;
-                await sleep(80);
+                if (await waitForMeterAfterVote()) {
+                    return votedAny;
+                }
             }
 
             await sleep(200);
         }
 
-        if (!votedAny && !state.stopRequested) {
+        if (!votedAny && !state.stopRequested && !galleryIsFull()) {
             throw new Error('No vote photos found');
         }
         return votedAny;
@@ -622,6 +647,18 @@
             await selectAllImages();
             if (state.stopRequested) {
                 break;
+            }
+
+            if (galleryIsFull() || exposureFullVisible() || greatButton()) {
+                if (!greatButton() && submitButton() && submitButton().classList.contains('on')) {
+                    try {
+                        await submitVotes();
+                    } catch (err) {
+                        // Full overlay can replace SUBMIT VOTES with GREAT.
+                    }
+                }
+                await finishContest('exposure full');
+                return;
             }
 
             await submitVotes();
