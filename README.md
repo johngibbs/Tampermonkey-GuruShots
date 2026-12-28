@@ -7,7 +7,7 @@ Tampermonkey userscripts for [GuruShots](https://gurushots.com/).
 | File | Description |
 | --- | --- |
 | `scripts/GuruShots_Challenge_Times.user.js` | Shows each challenge's original countdown alongside its end time, and replaces Upcoming "Voting starts soon" with real start times from the challenges API |
-| `scripts/GuruShots_Auto_Vote.user.js` | Adds Auto vote on each Active card and Auto vote all next to FILL ALL. Votes through the normal gallery until the exposure meter is green |
+| `scripts/GuruShots_Auto_Vote.user.js` | Adds a robot VOTE button before VOTE on each Active card and a robot VOTE ALL button before FILL ALL. Votes through the normal gallery until the exposure meter is green |
 
 ## Local Tampermonkey environment
 

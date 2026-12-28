@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GuruShots Auto Vote
 // @namespace    gurushots-auto-vote
-// @version      1.0.3
+// @version      1.1.0
 // @description  Auto-vote Active challenges through the normal VOTE gallery until the exposure meter is green
 // @match        https://gurushots.com/*
 // @run-at       document-idle
@@ -81,20 +81,27 @@
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
-                min-width: 78px;
+                gap: 4px;
                 height: 28px;
-                padding: 0 10px;
-                margin-left: 8px;
-                border: 0;
-                border-radius: 3px;
-                background: #2e7d32;
-                color: #fff;
-                font-size: 11px;
-                font-weight: 700;
-                letter-spacing: 0.02em;
+                padding: 6px 8px;
+                margin: 0;
+                border: 1px solid rgb(33, 140, 204);
+                border-radius: 4px;
+                background: #fff;
+                color: rgb(33, 140, 204);
+                font-size: 14px;
+                font-weight: 600;
+                line-height: 1;
+                letter-spacing: 0;
                 text-transform: uppercase;
                 cursor: pointer;
                 white-space: nowrap;
+                box-sizing: border-box;
+            }
+
+            .${BTN_CLASS}:hover:not(:disabled) {
+                color: #fff;
+                background: rgb(33, 140, 204);
             }
 
             .${BTN_CLASS}:disabled {
@@ -102,18 +109,44 @@
                 cursor: default;
             }
 
-            .${ALL_BTN_CLASS} {
-                position: absolute;
-                top: -44px;
-                left: calc(50% + 52px);
-                margin-left: 0;
-                z-index: 3;
+            .${BTN_CLASS} .gsav-robot {
+                display: block;
+                width: 12px;
+                height: 12px;
+                flex: 0 0 12px;
+                fill: currentColor;
             }
 
-            .c-challenges-item__exposure__fill-all.visible,
-            .c-challenges-item__exposure__fill-all__btn {
-                display: inline-flex;
+            .c-challenges-item__action-buttons,
+            .my-challenges__item .gs-d-f.gs-j-c-c.gs-g-8 {
+                justify-content: center;
                 align-items: center;
+            }
+
+            .c-challenges-item__exposure__fill-all.visible.gsav-fill-all-ready {
+                display: flex !important;
+                justify-content: center;
+                align-items: center;
+                gap: 8px;
+                overflow: hidden;
+                box-sizing: border-box;
+                padding: 0 8px;
+            }
+
+            .c-challenges-item__exposure__fill-all.gsav-fill-all-ready .c-challenges-item__exposure__fill-all__btn,
+            .c-challenges-item__exposure__fill-all.gsav-fill-all-ready .${ALL_BTN_CLASS} {
+                position: relative !important;
+                left: auto !important;
+                right: auto !important;
+                top: auto !important;
+                bottom: auto !important;
+                transform: none !important;
+                margin: 0 !important;
+            }
+
+            .${ALL_BTN_CLASS} {
+                flex: 0 0 auto;
+                max-width: calc(50% - 8px);
             }
 
             #${STATUS_ID} {
@@ -598,11 +631,23 @@
         }
     }
 
+    function robotIcon() {
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('class', 'gsav-robot');
+        svg.setAttribute('viewBox', '0 0 16 16');
+        svg.setAttribute('aria-hidden', 'true');
+        svg.innerHTML = '<path d="M8 1.2a.8.8 0 0 1 .8.8v.7h1.5A2.7 2.7 0 0 1 13 5.4v5.1A2.7 2.7 0 0 1 10.3 13H5.7A2.7 2.7 0 0 1 3 10.5V5.4A2.7 2.7 0 0 1 5.7 2.7h1.5V2A.8.8 0 0 1 8 1.2zm-2.1 5a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm4.2 0a1 1 0 1 0 0 2 1 1 0 0 0 0-2zM5.6 10.1h4.8v1.1H5.6z"/>';
+        return svg;
+    }
+
     function makeButton(label, extraClass) {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = BTN_CLASS + (extraClass ? ' ' + extraClass : '');
-        btn.textContent = label;
+        btn.appendChild(robotIcon());
+        const text = document.createElement('span');
+        text.textContent = label;
+        btn.appendChild(text);
         return btn;
     }
 
@@ -619,23 +664,43 @@
                 return;
             }
 
-            const btn = makeButton('Auto vote');
+            const btn = makeButton('VOTE');
+            btn.setAttribute('aria-label', 'Robot vote');
             btn.addEventListener('click', event => {
                 event.preventDefault();
                 event.stopPropagation();
                 runQueue([card]);
             });
-            host.insertAdjacentElement('afterend', btn);
+            host.insertAdjacentElement('beforebegin', btn);
         });
+    }
+
+    function layoutFillAllBox() {
+        const box = document.querySelector('.c-challenges-item__exposure__fill-all.visible');
+        const fillAll = fillAllHost();
+        const btn = document.querySelector('.' + ALL_BTN_CLASS);
+        if (!box || !fillAll || !btn) {
+            return;
+        }
+
+        box.classList.add('gsav-fill-all-ready');
+        if (fillAll.parentElement !== box) {
+            box.appendChild(fillAll);
+        }
+        if (btn.parentElement !== box || btn.nextElementSibling !== fillAll) {
+            box.insertBefore(btn, fillAll);
+        }
     }
 
     function placeAllButton() {
         if (document.querySelector('.' + ALL_BTN_CLASS)) {
+            layoutFillAllBox();
             return;
         }
 
         const fillAll = fillAllHost();
-        const btn = makeButton('Auto vote all', ALL_BTN_CLASS);
+        const btn = makeButton('VOTE ALL', ALL_BTN_CLASS);
+        btn.setAttribute('aria-label', 'Robot vote all');
         btn.addEventListener('click', event => {
             event.preventDefault();
             event.stopPropagation();
@@ -644,8 +709,19 @@
         });
 
         if (fillAll) {
-            const host = fillAll.closest('.c-challenges-item__exposure') || fillAll.parentElement;
-            host.appendChild(btn);
+            const box = document.querySelector('.c-challenges-item__exposure__fill-all.visible') ||
+                fillAll.closest('.c-challenges-item__exposure__fill-all');
+            if (box) {
+                box.classList.add('gsav-fill-all-ready');
+                if (fillAll.parentElement !== box) {
+                    box.appendChild(fillAll);
+                }
+                box.insertBefore(btn, fillAll);
+                layoutFillAllBox();
+                return;
+            }
+
+            fillAll.insertAdjacentElement('beforebegin', btn);
             return;
         }
 
