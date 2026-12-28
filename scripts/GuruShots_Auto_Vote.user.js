@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         GuruShots Auto Vote
 // @namespace    gurushots-auto-vote
-// @version      1.1.1
-// @description  Auto-vote Active challenges through the normal VOTE gallery until the exposure meter is green
+// @version      1.2.0
+// @description  Auto-vote Active challenges through the normal VOTE gallery until the exposure meter is full
 // @match        https://gurushots.com/*
 // @run-at       document-idle
 // @grant        none
@@ -15,10 +15,9 @@
     const ALL_BTN_CLASS = 'gsav-btn-all';
     const STATUS_ID = 'gsav-status';
     const STYLE_ID = 'gsav-styles';
-    // Meter SVG runs red → yellow → green. The right third is the green section.
-    const GREEN_DEGREES = 30;
-    const VOTE_MIN = 3;
-    const VOTE_MAX = 5;
+    // Meter SVG runs red → yellow → green. Full exposure is the far-right end.
+    // Arrow rotation is about -90 + 1.8 * exposure_factor, so 100% is ~90deg.
+    const FULL_DEGREES = 88;
 
     const state = {
         running: false,
@@ -367,15 +366,15 @@
         return parseRotateDegrees(arrow);
     }
 
-    function isGreenDegrees(degrees) {
-        return degrees != null && degrees >= GREEN_DEGREES;
+    function isFullDegrees(degrees) {
+        return degrees != null && degrees >= FULL_DEGREES;
     }
 
-    function galleryIsGreen() {
+    function galleryIsFull() {
         if (exposureFullVisible()) {
             return true;
         }
-        return isGreenDegrees(galleryMeterDegrees());
+        return isFullDegrees(galleryMeterDegrees());
     }
 
     function spendRiskVisible() {
@@ -457,15 +456,6 @@
             .filter(photo => !photo.classList.contains('voted'));
     }
 
-    function pickRandom(items, count) {
-        const copy = items.slice();
-        for (let i = copy.length - 1; i > 0; i -= 1) {
-            const j = Math.floor(Math.random() * (i + 1));
-            [copy[i], copy[j]] = [copy[j], copy[i]];
-        }
-        return copy.slice(0, count);
-    }
-
     async function dismissGreeting() {
         const started = Date.now();
         while (greetingVisible() && Date.now() - started < 10000) {
@@ -519,40 +509,57 @@
         await sleep(500);
     }
 
-    async function selectFewImages() {
-        const photos = await waitFor(() => {
-            const list = unvotedPhotos().filter(photo => {
-                const img = photo.querySelector('img');
-                return photo.querySelector('.b-loaded, .modal-vote__photo__img') &&
-                    (!img || img.naturalWidth > 0 || photo.getBoundingClientRect().width > 0);
-            });
-            const loaded = list.filter(photo => {
-                const img = photo.querySelector('img');
-                return img && img.naturalWidth > 40;
-            });
-            return loaded.length >= VOTE_MIN ? loaded : null;
+    function loadedUnvotedPhotos() {
+        return unvotedPhotos().filter(photo => {
+            const img = photo.querySelector('img');
+            return photo.querySelector('.b-loaded, .modal-vote__photo__img') &&
+                img && img.naturalWidth > 40;
+        });
+    }
+
+    async function selectAllImages() {
+        const first = await waitFor(() => {
+            const loaded = loadedUnvotedPhotos();
+            return loaded.length ? loaded : null;
         }, 15000);
 
-        if (!photos) {
+        if (!first) {
             throw new Error('No vote photos found');
         }
 
-        const count = Math.min(
-            photos.length,
-            VOTE_MIN + Math.floor(Math.random() * (VOTE_MAX - VOTE_MIN + 1))
-        );
-        const chosen = pickRandom(photos, count);
-
-        for (const photo of chosen) {
-            if (state.stopRequested) {
-                return;
+        const started = Date.now();
+        let votedAny = false;
+        while (!state.stopRequested && Date.now() - started < 45000) {
+            const photos = loadedUnvotedPhotos();
+            if (!photos.length) {
+                const remaining = unvotedPhotos();
+                if (!remaining.length) {
+                    break;
+                }
+                remaining[0].scrollIntoView({ block: 'center', inline: 'nearest' });
+                await sleep(250);
+                continue;
             }
-            photo.scrollIntoView({ block: 'center', inline: 'nearest' });
-            const target = photo.querySelector('.modal-vote__photo__vote--s--') || photo;
-            click(target);
-            await waitFor(() => photo.classList.contains('voted'), 2500);
-            await sleep(120);
+
+            for (const photo of photos) {
+                if (state.stopRequested) {
+                    return votedAny;
+                }
+                photo.scrollIntoView({ block: 'center', inline: 'nearest' });
+                const target = photo.querySelector('.modal-vote__photo__vote--s--') || photo;
+                click(target);
+                await waitFor(() => photo.classList.contains('voted'), 2500);
+                votedAny = true;
+                await sleep(80);
+            }
+
+            await sleep(200);
         }
+
+        if (!votedAny && !state.stopRequested) {
+            throw new Error('No vote photos found');
+        }
+        return votedAny;
     }
 
     async function submitVotes() {
@@ -599,8 +606,8 @@
         await dismissGreeting();
         await waitForGalleryMeter();
 
-        if (galleryIsGreen() || isGreenDegrees(cardMeterDegrees(card))) {
-            await finishContest('meter already green');
+        if (galleryIsFull() || isFullDegrees(cardMeterDegrees(card))) {
+            await finishContest('meter already full');
             return;
         }
 
@@ -612,22 +619,22 @@
             state.batch += 1;
             setStatus(statusLine());
 
-            await selectFewImages();
+            await selectAllImages();
             if (state.stopRequested) {
                 break;
             }
 
             await submitVotes();
 
-            if (exposureFullVisible() || galleryIsGreen()) {
-                await finishContest(exposureFullVisible() ? 'exposure full' : 'meter green');
+            if (exposureFullVisible() || galleryIsFull()) {
+                await finishContest('exposure full');
                 return;
             }
 
             const keep = await waitFor(() => keepVotingButton(), 8000);
             if (!keep) {
                 if (imDoneButton() || greatButton()) {
-                    await finishContest(galleryIsGreen() ? 'meter green' : 'voting ended');
+                    await finishContest(galleryIsFull() ? 'exposure full' : 'voting ended');
                     return;
                 }
                 throw new Error('KEEP VOTING did not appear');
@@ -640,8 +647,8 @@
             await waitForGalleryMeter();
             await sleep(400);
 
-            if (galleryIsGreen()) {
-                await finishContest('meter green');
+            if (galleryIsFull()) {
+                await finishContest('exposure full');
                 return;
             }
         }
