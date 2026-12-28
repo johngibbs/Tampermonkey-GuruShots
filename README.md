@@ -7,6 +7,7 @@ Tampermonkey userscripts for [GuruShots](https://gurushots.com/).
 | File | Description |
 | --- | --- |
 | `scripts/GuruShots_Challenge_Times.user.js` | Shows each challenge's original countdown alongside its end time, and replaces Upcoming "Voting starts soon" with real start times from the challenges API |
+| `scripts/GuruShots_Auto_Vote.user.js` | Adds a robot VOTE button before VOTE on each Active card and a robot VOTE ALL button before FILL ALL. Votes through the normal gallery until the exposure meter is green |
 
 ## Local Tampermonkey environment
 
@@ -26,9 +27,11 @@ That will:
 5. Open https://gurushots.com/
 
 Sign in in that Chrome window, then open Challenges / Discover to see end dates.
+Open Challenges / Active to use Auto vote.
 
 After editing a userscript:
 
 ```bash
 python3 browser/bin/install-userscript.py
+python3 browser/bin/install-userscript.py --script scripts/GuruShots_Auto_Vote.user.js --script-name "GuruShots Auto Vote"
 ```
