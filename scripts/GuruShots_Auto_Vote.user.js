@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GuruShots Auto Vote
 // @namespace    gurushots-auto-vote
-// @version      1.1.0
+// @version      1.1.1
 // @description  Auto-vote Active challenges through the normal VOTE gallery until the exposure meter is green
 // @match        https://gurushots.com/*
 // @run-at       document-idle
@@ -123,7 +123,8 @@
                 align-items: center;
             }
 
-            .c-challenges-item__exposure__fill-all.visible.gsav-fill-all-ready {
+            .c-challenges-item__exposure__fill-all.visible.gsav-fill-all-ready,
+            .my-challenges-mobile-autofill.gsav-fill-all-ready {
                 display: flex !important;
                 justify-content: center;
                 align-items: center;
@@ -133,8 +134,16 @@
                 padding: 0 8px;
             }
 
+            .my-challenges-mobile-autofill.gsav-fill-all-ready {
+                min-height: 48px;
+                padding: 10px 8px;
+            }
+
             .c-challenges-item__exposure__fill-all.gsav-fill-all-ready .c-challenges-item__exposure__fill-all__btn,
-            .c-challenges-item__exposure__fill-all.gsav-fill-all-ready .${ALL_BTN_CLASS} {
+            .c-challenges-item__exposure__fill-all.gsav-fill-all-ready .${ALL_BTN_CLASS},
+            .my-challenges-mobile-autofill.gsav-fill-all-ready app-active-challenge-action-button-component,
+            .my-challenges-mobile-autofill.gsav-fill-all-ready .action-button,
+            .my-challenges-mobile-autofill.gsav-fill-all-ready .${ALL_BTN_CLASS} {
                 position: relative !important;
                 left: auto !important;
                 right: auto !important;
@@ -147,6 +156,26 @@
             .${ALL_BTN_CLASS} {
                 flex: 0 0 auto;
                 max-width: calc(50% - 8px);
+            }
+
+            .gsav-mobile-actions {
+                display: flex !important;
+                justify-content: center !important;
+                align-items: center !important;
+                flex-wrap: nowrap;
+                gap: 8px;
+                width: 100%;
+                max-width: 100%;
+                box-sizing: border-box;
+                margin: 10px 0 0;
+                padding: 0 8px;
+            }
+
+            .gsav-mobile-actions > .${BTN_CLASS},
+            .gsav-mobile-actions > app-active-challenge-action-button-component,
+            .gsav-mobile-actions .action-button {
+                flex: 0 0 auto;
+                max-width: none;
             }
 
             #${STATUS_ID} {
@@ -256,10 +285,56 @@
         return findActionButton(card, 'VOTE');
     }
 
+    function mobileFillAllBox() {
+        const box = document.querySelector('.my-challenges-mobile-autofill');
+        return box && visible(box) ? box : null;
+    }
+
     function fillAllHost() {
-        return document.querySelector('.c-challenges-item__exposure__fill-all__btn') ||
+        const desktop = document.querySelector('.c-challenges-item__exposure__fill-all__btn');
+        if (desktop && visible(desktop)) {
+            return desktop;
+        }
+
+        const mobileBox = mobileFillAllBox();
+        if (mobileBox) {
+            return mobileBox.querySelector('app-active-challenge-action-button-component') ||
+                mobileBox.querySelector('.action-button');
+        }
+
+        return desktop ||
             [...document.querySelectorAll('.action-button')]
-                .find(el => textOf(el) === 'FILL ALL');
+                .find(el => textOf(el) === 'FILL ALL') ||
+            null;
+    }
+
+    function fillAllBox() {
+        const desktop = document.querySelector('.c-challenges-item__exposure__fill-all.visible');
+        if (desktop && visible(desktop)) {
+            return desktop;
+        }
+        return mobileFillAllBox() || desktop;
+    }
+
+    function restoreMobileFillAllLabel(host) {
+        if (!host || !mobileFillAllBox()) {
+            return;
+        }
+
+        const btn = host.matches('.action-button') ? host : host.querySelector('.action-button');
+        if (!btn || textOf(btn) === 'FILL ALL') {
+            return;
+        }
+
+        const icon = btn.querySelector('i');
+        if (icon && !icon.classList.contains('icon-flash-empty')) {
+            icon.classList.add('icon-flash-empty');
+        }
+
+        const label = [...btn.querySelectorAll('div')].find(el => !el.classList.contains('action-button__status'));
+        if (label && !textOf(label)) {
+            label.textContent = 'FILL ALL';
+        }
     }
 
     function parseRotateDegrees(el) {
@@ -673,16 +748,39 @@
             });
             host.insertAdjacentElement('beforebegin', btn);
         });
+        layoutMobileCardActions();
+    }
+
+    function layoutMobileCardActions() {
+        contestCards().forEach(card => {
+            const mobile = card.querySelector('challenges-item-mobile, .c-challenges-item-mobile');
+            if (!mobile) {
+                return;
+            }
+
+            const line2 = mobile.querySelector('.c-challenges-item-mobile__info-line2');
+            const row = mobile.querySelector('.c-challenges-item-mobile__exposure .gs-d-f') ||
+                mobile.querySelector('.gsav-mobile-actions');
+            if (!line2 || !row) {
+                return;
+            }
+
+            row.classList.add('gsav-mobile-actions');
+            if (row.previousElementSibling !== line2) {
+                line2.insertAdjacentElement('afterend', row);
+            }
+        });
     }
 
     function layoutFillAllBox() {
-        const box = document.querySelector('.c-challenges-item__exposure__fill-all.visible');
+        const box = fillAllBox();
         const fillAll = fillAllHost();
         const btn = document.querySelector('.' + ALL_BTN_CLASS);
         if (!box || !fillAll || !btn) {
             return;
         }
 
+        restoreMobileFillAllLabel(fillAll);
         box.classList.add('gsav-fill-all-ready');
         if (fillAll.parentElement !== box) {
             box.appendChild(fillAll);
@@ -690,6 +788,8 @@
         if (btn.parentElement !== box || btn.nextElementSibling !== fillAll) {
             box.insertBefore(btn, fillAll);
         }
+
+        document.querySelectorAll('.gsav-all-fallback').forEach(wrap => wrap.remove());
     }
 
     function placeAllButton() {
@@ -709,8 +809,9 @@
         });
 
         if (fillAll) {
-            const box = document.querySelector('.c-challenges-item__exposure__fill-all.visible') ||
-                fillAll.closest('.c-challenges-item__exposure__fill-all');
+            const box = fillAllBox() ||
+                fillAll.closest('.c-challenges-item__exposure__fill-all') ||
+                fillAll.closest('.my-challenges-mobile-autofill');
             if (box) {
                 box.classList.add('gsav-fill-all-ready');
                 if (fillAll.parentElement !== box) {
@@ -725,13 +826,11 @@
             return;
         }
 
-        // Mobile Active list has no FILL ALL control. Keep the all-contests
-        // start above the first card.
         const first = contestCards()[0];
         if (first) {
             const wrap = document.createElement('div');
             wrap.className = 'gsav-all-fallback';
-            wrap.style.cssText = 'display:flex;justify-content:flex-end;margin:8px 12px 0;';
+            wrap.style.cssText = 'display:flex;justify-content:center;margin:8px 12px 0;';
             wrap.appendChild(btn);
             first.parentElement.insertBefore(wrap, first);
         }
