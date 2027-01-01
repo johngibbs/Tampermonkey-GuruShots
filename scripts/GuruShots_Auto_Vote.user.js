@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GuruShots Auto Vote
 // @namespace    gurushots-auto-vote
-// @version      1.2.1
+// @version      1.2.2
 // @description  Auto-vote Active challenges through the normal VOTE gallery until the exposure meter is full
 // @match        https://gurushots.com/*
 // @run-at       document-idle
@@ -451,6 +451,37 @@
         return document.querySelector('modal-vote');
     }
 
+    function votingStartsSoonVisible() {
+        const modal = voteModal();
+        if (!modal) {
+            return false;
+        }
+        const text = textOf(modal);
+        return /voting starts soon/i.test(text) || /waiting for more players/i.test(text);
+    }
+
+    function votingStartsSoonCloseButton() {
+        const modal = voteModal();
+        if (!modal) {
+            return null;
+        }
+        return [...modal.querySelectorAll('button, div, span, a')]
+            .find(el => visible(el) && /^close$/i.test(textOf(el))) ||
+            modal.querySelector('.modal-vote__close');
+    }
+
+    async function closeVotingStartsSoon() {
+        const started = Date.now();
+        while (voteModal() && Date.now() - started < 8000) {
+            click(votingStartsSoonCloseButton());
+            await sleep(300);
+            if (!voteModal()) {
+                return true;
+            }
+        }
+        return !voteModal();
+    }
+
     function unvotedPhotos() {
         return [...document.querySelectorAll('modal-vote .modal-vote__photo')]
             .filter(photo => !photo.classList.contains('voted'));
@@ -627,7 +658,15 @@
             throw new Error(`Vote gallery did not open for ${state.contestName}`);
         }
 
-        await waitFor(() => greetingVisible() || document.querySelector('modal-vote .modal-vote__photo'), 8000);
+        await waitFor(
+            () => votingStartsSoonVisible() || greetingVisible() || document.querySelector('modal-vote .modal-vote__photo'),
+            8000
+        );
+        if (votingStartsSoonVisible()) {
+            setStatus(`${state.contestName} · voting starts soon`);
+            await closeVotingStartsSoon();
+            return;
+        }
         await dismissGreeting();
         await waitForGalleryMeter();
 
@@ -679,7 +718,15 @@
 
             click(keep);
             await waitFor(() => document.querySelector('modal-vote .modal-vote__photo') && !keepVotingButton(), 12000);
-            await waitFor(() => greetingVisible() || document.querySelector('modal-vote .modal-vote__photo'), 8000);
+            await waitFor(
+                () => votingStartsSoonVisible() || greetingVisible() || document.querySelector('modal-vote .modal-vote__photo'),
+                8000
+            );
+            if (votingStartsSoonVisible()) {
+                setStatus(`${state.contestName} · voting starts soon`);
+                await closeVotingStartsSoon();
+                return;
+            }
             await dismissGreeting();
             await waitForGalleryMeter();
             await sleep(400);
